@@ -9,6 +9,7 @@
   <img alt="Windows" src="https://img.shields.io/badge/Windows-11%20ARM64%20%2F%20WoA-0078D6">
   <img alt="Device" src="https://img.shields.io/badge/Device-TB710FU%20%2F%20SM8650-brightgreen">
   <img alt="Tested" src="https://img.shields.io/badge/Tested-ZUXOS%201.5.04.519%20%2F%208%2B256-success">
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green">
 </p>
 
 面向 **联想小新 Pad Pro GT（TB710FU / 骁龙 8 Gen 3 / SM8650，六核版）** 的 **免解锁 WoA 刷机流程 + 可复用脚本**。
@@ -62,10 +63,11 @@
 |---|---|
 | `woa_unlockfree.py` | 主脚本：`status / enter / check / backup / build / flash` |
 | `sparse_tool.py` | Android sparse 展开器（`super_esp` → 272 MiB；`win11_userdata` → 28 GiB） |
-| `avbtool.py` | AOSP avbtool（Apache-2.0 风格许可，原文件头保留；用于 vbmeta/boot 重签） |
+| `avbtool.py` | AOSP avbtool（原文件头为 MIT 式许可文本，版权归 AOSP；用于 vbmeta/boot 重签） |
 | `testkey_rsa4096.pem` / `.bin` | AOSP testkey_rsa4096 私钥/公钥（公开测试密钥） |
 | `TB710FU-USB-Host-Fix-20261212.zip` | 可选：外接 USB 键鼠/Hub 不认的已知修复（`tb710batt` 补丁，来自原 WoA 包） |
 | `README.md` / `CREDITS.md` | 本文 / 详细致谢与许可 |
+| `LICENSE` | MIT License（本仓库文档与脚本的许可） |
 
 > 镜像（17 GB）不在仓库里：GitHub 不适合放这么大的文件，见下面下载链接。
 
@@ -242,5 +244,7 @@ D:\TB710FU\
 - 本项目只是社区技术记录，**不提供任何明示或暗示的担保**；刷机可能变砖、丢数据、影响保修。
 - **先备份**（9008 全量备份 + 自己拷走重要数据）；没有备份不要动手。
 - 仅用于你自己的设备。请遵守当地法律与联想/各上游项目的许可条款。
-- 本仓库的流程/脚本/文档由贡献者整理，未单独声明开源许可证；`avbtool.py` 与 `testkey_rsa4096` 来自 AOSP，
-  版权/许可见文件与 [CREDITS.md](CREDITS.md)。转载/引用请保留致谢。
+- 本仓库的文档/脚本采用 **MIT License**（见 [LICENSE](LICENSE)）。
+- 第三方文件保留各自许可：`avbtool.py` 来自 AOSP（文件头为 MIT 式许可文本）；`testkey_rsa4096` 来自 AOSP。
+  上游项目（TB710FU-WOA：MIT；armadaos-freedom / tb710fu-hyperos：GPL-2.0）的许可与致谢见 [CREDITS.md](CREDITS.md)。
+- 转载/引用请保留致谢与来源。

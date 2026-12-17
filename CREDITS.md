@@ -37,8 +37,10 @@
 
 - 免解锁启动链的实测整理：换 CN279 ABL + 完整描述符 testkey vbmeta + boot 重签 + GPT 槽位修复。
 - `woa_unlockfree.py`、`sparse_tool.py`、本 README / CREDITS。
-- 它们由贡献者整理，未单独声明开源许可证；**转载/引用请保留以上致谢与来源链接**。
-- 如果使用本仓库内容，请同时遵守上述外部项目的授权条款。
+- 本仓库新增的文档与脚本采用 **MIT License**（见 [LICENSE](LICENSE)，Copyright (c) 2026 ZHUYAOXI）。
+- 第三方文件保留各自许可：`avbtool.py`（AOSP，文件头为 MIT 式许可文本）、`testkey_rsa4096`（AOSP 公开测试密钥）。
+- 上游项目各自许可：TB710FU-WOA 为 MIT；ArmadaOS-Freedom / tb710fu-hyperos 为 GPL-2.0（本仓库仅借鉴其思路 / 使用其工具包，未复制其源码）。
+- **转载/引用请保留以上致谢与来源链接**；如果使用本仓库内容，请同时遵守上述外部项目的授权条款。
 
 ## 说明
 
