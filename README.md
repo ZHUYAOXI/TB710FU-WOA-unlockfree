@@ -1,0 +1,246 @@
+# TB710FU 免解锁刷 Windows 11 ARM64（WoA）
+
+<p align="center">
+  <b>⚡ 免解锁 —— Bootloader 保持锁定（<code>unlocked: no</code>），就能刷入并启动 Windows 11 ARM64</b>
+</p>
+
+<p align="center">
+  <img alt="Bootloader" src="https://img.shields.io/badge/Bootloader-Still%20Locked-critical">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-11%20ARM64%20%2F%20WoA-0078D6">
+  <img alt="Device" src="https://img.shields.io/badge/Device-TB710FU%20%2F%20SM8650-brightgreen">
+  <img alt="Tested" src="https://img.shields.io/badge/Tested-ZUXOS%201.5.04.519%20%2F%208%2B256-success">
+</p>
+
+面向 **联想小新 Pad Pro GT（TB710FU / 骁龙 8 Gen 3 / SM8650，六核版）** 的 **免解锁 WoA 刷机流程 + 可复用脚本**。
+
+实测成功：`ZUXOS 1.5.04.519`（Android 16），`SM8650_8+256_61`（8GB+256GB），
+`hwboardid: SM8650_8+256_61`，`unlocked: no`。
+
+> 本仓库是社区折腾记录，**不是联想或原项目作者的官方支持**；按“风险声明”自行承担风险。
+> 刷机前先读完全文并做好 9008 全量备份。
+
+---
+
+## 这是什么
+
+`deinthoedoka/TB710FU-WOA` 的直刷流程要求 **Bootloader 已解锁**。本仓库给出的是把它改成
+**免解锁（BL 仍然锁定）** 也能刷通并启动 Windows 11 ARM64 的方法：不需要官方解锁申请，也不用 `sn.img`。
+全程通过 **9008（EDL）** 写入一条信任 AOSP 公开测试密钥（`testkey_rsa4096`）的启动链：
+
+```
+原厂 XBL
+  └─ abl_a  = CN 17.0.04.279 ABL（只信任 AOSP testkey_rsa4096）
+      └─ vbmeta_a = 原厂完整 23 个描述符（3 链 + 13 prop + 3 hash + 4 hashtree），
+                    只把 boot 链公钥换成 testkey，再整份用 testkey 重签
+          └─ boot_a = WoA 原来的 U-Boot 用 testkey 重签
+                      （同 salt/属性，rollback_index=1736035200，rollback_index_location=3）
+              └─ U-Boot (woa_prep) → Mu-Silicium UEFI → Windows 11 ARM64
+```
+
+`woa_prep` 在 U-Boot 里会把 GPT 的 `super`/`userdata` 类型改成 ESP / Basic Data，
+并刷新 A/B 槽成功标志与重试计数；之后每次正常开机都会走同一条链。
+
+## ⚡ 免解锁的特点
+
+- **Bootloader 始终锁定**：`fastboot getvar unlocked` → `no`。没有官方解锁流程，不用 `sn.img`，不用解 BL。
+- **AVB 校验通过**：用的是 AOSP `testkey_rsa4096`（AOSP 公开测试密钥），不是破解或关校验。
+  CN 279 的 ABL 只信任 testkey，vbmeta/boot 也用同一把密钥重签。
+- **实测成功、可复现**：从 519 底包成功进 Windows；`build` 生成的 6 个镜像哈希与当时成功写入的一致。
+- **脚本化**：`enter → check → backup → build → flash`，每个分区写完都**读回比对**，写前校验设备芯片序列号/槽位/边界。
+- **不碰唯一数据分区**：只写 `abl_a`、`vbmeta_a`、`boot_a`、`misc`、`super`、`userdata`；
+  `persist / modemst1 / modemst2 / fsg / fsc / devinfo / frp / keystore / ssd` 等一律不动。
+- **可救**：9008 全量备份（22.3 GiB）；失败后能再进 9008；脚本会自动清掉 `slot-unbootable` 再重试。
+- **坑点已经写进脚本/文档**：
+  - “最小 vbmeta”会红警告失败 → 必须用原厂完整描述符布局 + boot location 3；
+  - `unlocked:no` 下 `fastboot flash / set_active / boot` 全被拒 → 只能走 9008；
+  - 系统坏掉进不了 9008 时，**fastboot 里一直按住 音量＋ + `fastboot reboot`** 可进 9008（本脚本 `enter` 已内置）；
+  - 外接 USB 鼠标不认的已知修复（`tb710batt` 补丁）也已附带。
+
+## 文件说明
+
+| 文件 | 说明 |
+|---|---|
+| `woa_unlockfree.py` | 主脚本：`status / enter / check / backup / build / flash` |
+| `sparse_tool.py` | Android sparse 展开器（`super_esp` → 272 MiB；`win11_userdata` → 28 GiB） |
+| `avbtool.py` | AOSP avbtool（Apache-2.0 风格许可，原文件头保留；用于 vbmeta/boot 重签） |
+| `testkey_rsa4096.pem` / `.bin` | AOSP testkey_rsa4096 私钥/公钥（公开测试密钥） |
+| `TB710FU-USB-Host-Fix-20261212.zip` | 可选：外接 USB 键鼠/Hub 不认的已知修复（`tb710batt` 补丁，来自原 WoA 包） |
+| `README.md` / `CREDITS.md` | 本文 / 详细致谢与许可 |
+
+> 镜像（17 GB）不在仓库里：GitHub 不适合放这么大的文件，见下面下载链接。
+
+## 下载
+
+| 需要的东西 | 地址 |
+|---|---|
+| **WoA 镜像**（`tb710fu-woa-direct-20261212.7z`，17 GB） | 夸克网盘：**https://pan.quark.cn/s/715d679cdd2e** （作者分享；解压后应得到 `tb710fu-woa-direct-20261212/`） |
+| **HyperOS flashkit v0.0.7 windows-x64**（约 200 MB，提供 Python+edl 运行时、CN279 ABL、9008 loader、Zadig） | https://github.com/lich-wang/tb710fu-hyperos/releases/download/v0.0.7/TB710FU-flashkit-v0.0.7-windows-x64.zip |
+| 本仓库 | 直接下载 / `git clone https://github.com/ZHUYAOXI/TB710FU-WOA-unlockfree` |
+| platform-tools（adb） | Android SDK 的 `platform-tools`，放到 `<KIT>\runtime\windows-x64\platform-tools\` |
+
+本仓库**只包含流程、脚本与致谢**，不包含 WoA 镜像；镜像来自 `deinthoedoka/TB710FU-WOA`，见“致谢”。
+
+## 快速开始（TL;DR）
+
+1. 解压 kit、WoA 包、本仓库到 `D:\TB710FU\` 下（路径不要有 `!`）。
+2. 用 kit 的 Zadig 给 `VID 05C6 PID 9008` 装 WinUSB 驱动；platform-tools 放到 kit 的 runtime 下。
+3. 平板进 Android，开 USB 调试并授权；然后：
+
+```powershell
+cd D:\TB710FU
+$env:TB_KIT = "D:\TB710FU\TB710FU-flashkit-v0.0.7-windows-x64"
+$env:TB_WOA = "D:\TB710FU\tb710fu-woa-direct-20261212"
+$PY = "$env:TB_KIT\runtime\windows-x64\python\python.exe"
+$S  = "D:\TB710FU\TB710FU-WOA-unlockfree\woa_unlockfree.py"
+$env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
+
+& $PY $S status        # 应为 android
+& $PY $S enter         # adb reboot edl → 9008
+& $PY $S check         # 只读检查：ok=True、testkey: needs_abl
+& $PY $S enter
+& $PY $S backup        # 全量只读备份（约 14 分钟 / 22 GiB）
+& $PY $S enter
+& $PY $S build         # 生成 6 个待写镜像 + manifest（不连平板）
+& $PY $S enter
+& $PY $S flash         # 输入大写 FLASH 确认；写完读回、自动复位
+```
+
+4. 等 10–25 分钟让 Windows 首次启动（自动跳过 OOBE、`Administrator` 空密码登录、扩 C 盘、装 14 项驱动、自动重启一次）。
+
+> 每次 `check / backup / flash` 结束都会复位回 Android 或 fastboot；下一次前都要重新 `enter`。
+> 脚本的 `enter` 在 Android 下自动 `adb reboot edl`；在 fastboot 下会提示“按住音量＋后回车”，再发 `fastboot reboot`。
+
+## 详细步骤与原理
+
+### 0. 风险（务必读）
+
+- **仅限 TB710FU（小新 Pad Pro GT）**，不要刷到别的机型。
+- 需 Windows 10/11 x64 PC、可靠数据线、直连主板 USB 口；电量 ≥ 50%。
+- 会**清空 Android 系统和 userdata**，不可恢复；先备份个人数据。
+- 会替换 `abl_a / vbmeta_a / boot_a`，写 `misc / super / userdata`；**绝不触碰**唯一数据分区。
+- BL 仍是锁定的：`fastboot flash / set_active` 都会被拒；以后改启动相关只能走 9008。
+- 不要接受系统 OTA、不要用会改 boot/vbmeta 的工具（Windows 镜像已禁用 Windows Update）。
+- **只在 ZUXOS 1.5.04.519 / 8+256 上验证**；其它底包脚本会用你机器原厂 vbmeta 描述符/回滚索引自动适配，但未验证。
+
+### 1. 准备（文件与目录）
+
+```
+D:\TB710FU\
+  TB710FU-flashkit-v0.0.7-windows-x64\   ← 解压 kit
+  tb710fu-woa-direct-20261212\           ← WoA 直刷包（从上面的夸克链接下载解压）
+  TB710FU-WOA-unlockfree\                ← 本仓库（或自己取个目录名）
+```
+
+- WoA 这个版本必须固定（脚本会校验 4 个镜像 SHA256，硬编码在 `woa_unlockfree.py` 的 `WOA_IMAGES`）。
+- kit 的 `runtime\windows-x64\platform-tools\adb.exe` 要存在（没有就放 Android SDK platform-tools 或运行 kit 的 `flash-windows.cmd → e 环境检查`）。
+- 9008 驱动：`<KIT>\runtime\windows-x64\zadig\zadig-2.9.exe` → Options → List All Devices →
+  选 `QUSB_BULK_CID... (VID 05C6 PID 9008)` → WinUSB → Replace Driver。
+
+### 2. `enter` → 9008
+
+平板正常开机 → 打开 USB 调试并允许电脑 → `& $PY $S enter` → 自动 `adb reboot edl`。
+之后屏幕是黑的，正常。`status` 应显示 9008。
+
+### 3. `check`（只读）
+
+打印设备档案、ABL 公钥、回滚索引、super 布局，保存 `<KIT>\work\device\latest.json`。
+看到 `testkey: needs_abl`（或 `trusted`）、`ok: True` 才继续。**`ok` 不为 True 就停下。**
+
+### 4. `backup`（只读全量，14 分钟）
+
+生成 `<KIT>\work\backup\<芯片序列号>-<时间>\`（22 GiB，含 GPT、唯一数据分区等）。
+**请把这个目录另存一份到别的磁盘**。没有备份不要继续。
+
+### 5. `build`（不连平板）
+
+校验 WoA 4 个镜像 → 核对备份 → 生成 `<KIT>\work\woa-stage\`：
+`abl_a_cn279.img`、`vbmeta_a_full.img`、`boot_a_resign.img`、`super_esp.raw`、`userdata.raw`、`manifest.json`。
+首次约 2–4 分钟（sparse 展开 + 算哈希）。
+
+本机实测（也是当时成功写入的哈希）：
+
+| 镜像 | 大小 | SHA256 |
+|---|---|---|
+| abl_a | 1,048,576 | `6cfa16e65c2dadd0f…` |
+| vbmeta_a | 65,536 | `8bbd8e648c73eec50…` |
+| boot_a | 100,663,296 | `1e4d5936e434a0a33…` |
+| misc | 1,048,576 | `30e14955ebf135226…` |
+| super | 285,212,672 | `f6a7ab6dcbade2a2a…` |
+| userdata | 30,064,771,072 | `0c85d9db310e2c992…` |
+
+### 6. `flash`（9008）
+
+先列 6 个分区的位置/大小/SHA256 → 输入大写 `FLASH` 确认 → 逐分区写入并读回比对 → 自动复位。
+若之前失败留下 `slot-unbootable:a=yes`，脚本会自动按 `woa_prep` 规则清掉并重算 GPT CRC。
+写入期间**不要拔线、不要按平板**。中途失败：留在 9008；重新 `enter` 后再 `flash`。
+
+### 7. 首次启动
+
+黑屏/没 USB 一阵子正常；首次自动：跳过 OOBE → `Administrator`（空密码）登录 →
+`diskpart extend filesystem` 扩 C 盘 → 装 14 项驱动 → **自动重启一次** → 回桌面。
+之后正常开关机即可（U-Boot 每次启动刷新 A/B 槽状态）。建议给 Administrator 设密码。
+
+## 失败排查
+
+| 现象 | 处理 |
+|---|---|
+| 复位后 30 秒回 fastboot、红警告 | 用了“最小 vbmeta”才会这样。本脚本生成的完整描述符 vbmeta + location 3 的 boot 才对。重新 `enter` → `flash`（脚本会清 `unbootable`）。 |
+| 进不了 9008（关机+音量＋插线没反应） | 在 fastboot 下：**一直按住 音量＋**，电脑执行 `fastboot reboot`；重启时 XBL 读到音量＋就进 9008。本脚本 `enter` 内置（提示按住后回车）。不要按音量−（U-Boot 菜单键）。 |
+| `sahara` 空 / 读不到芯片序列号 | 不是全新的 9008 会话。复位后重新 `enter`，马上 `flash`。 |
+| 找不到 adb | `<KIT>\runtime\windows-x64\platform-tools\adb.exe` 缺失，见上。 |
+| 9008 是未知设备/没驱动 | Zadig 绑 WinUSB。 |
+| 首次启动很久/重启一次 | 正常（装驱动+扩 C 盘），等 10–25 分钟。 |
+| USB 键盘能用、鼠标不认 / Hub 不认 | 用 `TB710FU-USB-Host-Fix-20261212.zip`：拷到平板完整解压，运行 `FIX_USB.bat`，按提示 `Y` 重启。 |
+| 蓝牙耳机带麦/通话不行 | 驱动只支持 Classic+BLE+A2DP；**不支持 SCO/HFP**。 |
+| 手写笔没压感/笔键 | `tb710touch` 的 HID 只声明 Touch Screen/Finger；预计只能基本书写，压感/倾斜/笔键没有。 |
+| 其它 | 原装 Pogo 键盘、USB-C DP 投屏、指纹、蜂窝/GPS（Wi-Fi 版）项目本身不支持。 |
+
+## 已知限制（来自项目 README）
+
+- 原装 Pogo 键盘：未适配；USB-C 外接 DP 投屏：未启用；指纹：无驱动；蜂窝/GPS：本机为 Wi-Fi 版。
+- 蓝牙：Classic + BLE + A2DP；暂不支持 SCO/HFP 通话。
+- 驱动用测试签名（`CN=TB710FU-WOA-TestSign`），BCD 已开 `testsigning`/`nointegritychecks`。
+- 不要关闭 testsigning / 开启完整性校验 / 接受 OTA。
+
+## 本次实测记录 / 为什么是这个结果
+
+- 第一次尝试（最小 vbmeta：只有 boot 链 + dtbo/init_boot/vendor_boot hash，boot 还是 location 0）：
+  ABL 红警告、`slot-unbootable:a` 变 yes、退回 fastboot；`super` 类型仍是 raw（`woa_prep` 没跑）→ 说明是 ABV 校验没过。
+- 第二次：① 照抄原厂全部 23 个描述符的 vbmeta（仅 boot 链公钥→testkey、testkey 重签）；
+  ② WoA boot 用 testkey 重签、rollback 1736035200、rollback_index_location=3；
+  ③ 恢复/修好 GPT 的槽位属性（`boot_a` byte54 `0xf7`→`0x77`，重算 CRC）。
+  → 复位后没有再回 fastboot，成功进 U-Boot → UEFI → Windows。
+- 实测机器：`ZUXOS 1.5.04.519 (Android 16)`、`SM8650_8+256_61`（8+256）、HWID `003050e100400000`。
+  官方 README 说 12+256 验证过；这次也验证了 **8+256**。
+- 最终写入见上面 `build` 哈希表；BL 仍 `unlocked:no`。
+
+## 致谢与资源来源 ⭐
+
+**特别感谢：**
+
+1. **[ArmadaOS-Freedom/armadaos-freedom](https://github.com/ArmadaOS-Freedom/armadaos-freedom) ——
+   免解锁刷机思路提供**：利用测试密钥启动链 / EDL 9008 让 Bootloader 保持锁定也能启动自定义系统的思路来源。
+2. **[deinthoedoka/TB710FU-WOA](https://github.com/deinthoedoka/TB710FU-WOA) —— 本项目主要参考项目**：
+   本仓库用的 WoA 2026-12-12 直刷包（`boot_a.img` / `misc_zero.img` / `super_esp.img` / `win11_userdata.img`）、
+   U-Boot/UEFI/驱动与 README 结构都来自这个项目。原项目的直刷流程要求已解锁 BL；
+   本仓库只是把它改成了 **免解锁** 的 9008 方案。
+
+**还要感谢：**
+
+- **[lich-wang/tb710fu-hyperos](https://github.com/lich-wang/tb710fu-hyperos)**：9008 工具链
+  （Python + bkerler/edl 运行时、`check`/`backup`/`Writer`、`docs/boot-chain.md`）、CN 17.0.04.279 的 ABL、
+  `xbl_s_devprg_ns.melf` 9008 loader —— 本脚本直接复用了这个 kit 的 `tb` 模块与 runtime。
+- **AOSP `avbtool` / `testkey_rsa4096`**：AVB hash footer 重签与公开测试密钥（`avbtool.py` 原文件头保留）。
+- **[WASDDestroy 的 TB710FU 文档](https://wasddestroy.site/tb710fu-doc/)**：9008 按键、`sn.img`/frp 细节等调研。
+- 以及 WoA 项目 `CREDITS.md` 里列出的上游：U-Boot、Project-Silicium/Mu-Silicium、Project Mu、Mesa、SharkyWoA 等。
+
+> 使用、转载或二次分发本仓库的文档/脚本时，请保留以上出处与链接。
+> 更多许可信息见 [CREDITS.md](CREDITS.md)。
+
+## 风险声明
+
+- 本项目只是社区技术记录，**不提供任何明示或暗示的担保**；刷机可能变砖、丢数据、影响保修。
+- **先备份**（9008 全量备份 + 自己拷走重要数据）；没有备份不要动手。
+- 仅用于你自己的设备。请遵守当地法律与联想/各上游项目的许可条款。
+- 本仓库的流程/脚本/文档由贡献者整理，未单独声明开源许可证；`avbtool.py` 与 `testkey_rsa4096` 来自 AOSP，
+  版权/许可见文件与 [CREDITS.md](CREDITS.md)。转载/引用请保留致谢。
