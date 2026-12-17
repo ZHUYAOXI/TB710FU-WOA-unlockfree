@@ -194,7 +194,10 @@ D:\TB710FU\
 | 首次启动很久/重启一次 | 正常（装驱动+扩 C 盘），等 10–25 分钟。 |
 | USB 键盘能用、鼠标不认 / Hub 不认 | 用 `TB710FU-USB-Host-Fix-20261212.zip`：拷到平板完整解压，运行 `FIX_USB.bat`，按提示 `Y` 重启。 |
 | 蓝牙耳机带麦/通话不行 | 驱动只支持 Classic+BLE+A2DP；**不支持 SCO/HFP**。 |
-| 手写笔没压感/笔键 | `tb710touch` 的 HID 只声明 Touch Screen/Finger；预计只能基本书写，压感/倾斜/笔键没有。 |
+| 相机黑屏、`tb710_cam_stream.log` 是 `RUN_FAIL` / `frames=0` | 8GB 机型内存碎片化，相机驱动拿不到 4MB 连续 DMA 内存。换用提前预分配的 `tb710cam` 1.0.13.3，并按下文设好虚拟内存。 |
+| 装新版相机驱动后卡死 | 8GB 机型内存吃紧：把虚拟内存（页面文件）设为**初始 4096 MB、最大 8192 MB** 后恢复正常。 |
+| 手写笔没压感/笔键 | 原镜像的 `tb710touch` 1.0.0.1 只有触控 HID；换用带主动笔支持的 `tb710touch` 1.0.0.6（见下文实测）。 |
+| 手写笔蓝牙搜不到 | 能写字就不需要蓝牙（笔迹/压感走屏内 HID）。Type-C 的 Lenovo Tab Pen Plus 要按住笔键约 8 秒到白灯闪烁才进入配对模式；蓝牙只用于笔身快捷键/固件升级等。 |
 | 其它 | 原装 Pogo 键盘、USB-C DP 投屏、指纹、蜂窝/GPS（Wi-Fi 版）项目本身不支持。 |
 
 ## 已知限制（来自项目 README）
@@ -215,6 +218,24 @@ D:\TB710FU\
 - 实测机器：`ZUXOS 1.5.04.519 (Android 16)`、`SM8650_8+256_61`（8+256）、HWID `003050e100400000`。
   官方 README 说 12+256 验证过；这次也验证了 **8+256**。
 - 最终写入见上面 `build` 哈希表；BL 仍 `unlocked:no`。
+
+## 后续驱动修复实测（2026-12-17，8GB 机型）
+
+刷完机后，这台 8GB 机器又遇到了相机和手写笔的问题，实测处理如下（驱动均为本地按源码重新编译 + 测试证书签名，未随本仓库分发）：
+
+### 相机黑屏 → `tb710cam` 1.0.13.3 + 虚拟内存 4–8 GB
+
+- 原镜像自带 `tb710cam` 1.0.8.0；打开相机黑屏，`C:\Users\Public\tb710_cam_stream.log` 只有 `RUN_FAIL ... csid_ver=0 ... frames=0`。升到上游 PR #1 的 1.0.12.4 后同样失败。
+- 加日志后确认 RPMh 供电、CAMCC/GCC 时钟、三颗传感器探测都正常；失败点在 `MmAllocateContiguousMemorySpecifyCache()` 申请每块 4,120,576 字节（约 3.93 MiB）的物理连续 DMA 缓冲返回 NULL。8GB 内存碎片化时 4MiB/2MiB 申请失败，1MiB 可成功。
+- 修复：基于上游 1.0.12.4 源码，在 `CamDeviceStart()` 中提前调用 `CamEnsureSharedDma()`，开机设备启动时先把共享 DMA 缓冲预留好（不等到第一次打开相机）；版本改为 1.0.13.3，用测试证书签名安装为 `oem22.inf`。重启后日志出现 `[RUN_OK] ... frames=...`、`[STOP] ... frames=184`，前/后摄均可出图。
+- **重要实测补充**：装好这个新相机驱动后曾出现**卡死**；当时判断是 8GB 内存不够，把 Windows 虚拟内存（页面文件）设为**初始 4096 MB、最大 8192 MB**（`C:\pagefile.sys 4096 8192`）后恢复正常。8GB 机型建议先设好虚拟内存再装/用新相机驱动；这条因果来自实机观察，具体内存分配机制未进一步分析。
+
+### 手写笔 → `tb710touch` 1.0.0.6 主动笔支持
+
+- 原镜像的 `tb710touch` 1.0.0.1 的 HID 只声明触控，主动笔只能基本书写，没有压感/笔键。
+- 采用 [DrrrrrrZM/TB710FU-WOA](https://github.com/DrrrrrrZM/TB710FU-WOA) 的 [`touch-active-pen` 分支](https://github.com/DrrrrrrZM/TB710FU-WOA/tree/touch-active-pen)（commit `59c63a38`，v1.0.0.6；截至 2026-12-17 尚未合并到上游）：固件加载后发送 NT36532 主动笔使能命令（`0x7B` / `0x01`），新增 HID Pen 集合（Report ID 4：笔尖、In Range、侧键、橡皮、X/Y、压感、扫描时间），解析触控帧 `pt[66..79]` 的笔数据，并在离开范围/休眠/固件重载时补发抬笔释放报告。主机端解析自检 `test_pen_parse` 与 `test_touch_sync` 全部通过。
+- 源码仓库不含 `nvt_fw_blob.h`：从旧版已安装的 `C:\Windows\System32\drivers\tb710touch.sys` 偏移 `0x51B0` 提取 `0x36208` 字节（221,704 B，SHA256 `b24d5d83…`）NT36532 固件，生成 `nvt_fw_blob.h` 后编译。签名安装为 `oem23.inf` 后，设备名变为 `Novatek NT36532 Multi-Touch Screen + Active Pen (TB710FU)`，Windows 枚举出“符合 HID 标准的手写笔”，`C:\Windows\tb710touch.log` 显示 `NT36532 OK ... pen=1`，实测可以正常写字，触摸也正常。
+- **蓝牙不是必需的**：写字、压感走屏内触控芯片的 HID 报告，不连蓝牙也能用；蓝牙只用于笔身按键快捷功能、固件升级等。Type-C 充电的 Lenovo Tab Pen Plus 类手写笔，需要按住笔键约 8 秒直到指示灯白色闪烁才进入配对模式——蓝牙列表里搜不到它不影响在屏幕上正常书写。
 
 ## 致谢与资源来源 ⭐
 
