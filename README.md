@@ -199,6 +199,7 @@ D:\TB710FU\
 | 手写笔没压感/笔键 | 原镜像的 `tb710touch` 1.0.0.1 只有触控 HID；换用带主动笔支持的 `tb710touch` 1.0.0.6（见下文实测）。 |
 | 手写笔蓝牙搜不到 | 能写字就不需要蓝牙（笔迹/压感走屏内 HID）。Type-C 的 Lenovo Tab Pen Plus 要按住笔键约 8 秒到白灯闪烁才进入配对模式；蓝牙只用于笔身快捷键/固件升级等。 |
 | 看视频时不调用 GPU、任务管理器 GPU 占用很低 | 旧 GPU 驱动 1.0.6.0 + 没有 QcomIris，Edge 会回退到 CPU 软解。本次升级 GPU KMD 到 1.0.17.9、D3D11 UMD 到 v1.8.1，并安装 QcomIris 2.6.4.0 + MFT + VPU 固件（见下文实测）。 |
+| 睡眠唤醒后没声音、电量百分比不更新 | 现代待机唤醒后 ADSP GLINK 断链。旧 `tb710batt` 1.0.0.15 无法重新握手；升级到上游 `tb710batt` 1.0.0.17 并重启（见下文实测）。 |
 | 其它 | 原装 Pogo 键盘、USB-C DP 投屏、指纹、蜂窝/GPS（Wi-Fi 版）项目本身不支持。 |
 
 ## 已知限制（来自项目 README）
@@ -220,9 +221,9 @@ D:\TB710FU\
   官方 README 说 12+256 验证过；这次也验证了 **8+256**。
 - 最终写入见上面 `build` 哈希表；BL 仍 `unlocked:no`。
 
-## 后续驱动修复实测（2026-12-17，8GB 机型）
+## 后续驱动修复实测（2026-12-17～18，8GB 机型）
 
-刷完机后，这台 8GB 机器又遇到了相机、GPU/视频硬解和手写笔的问题，实测处理如下（相关驱动均为本地按源码重新编译 + 测试证书签名，未随本仓库分发）：
+刷完机后，这台 8GB 机器又遇到了相机、GPU/视频硬解、手写笔，以及睡眠唤醒后没声音/电量不更新的问题，实测处理如下（相关驱动均为本地按源码重新编译 + 测试证书签名，未随本仓库分发）：
 
 ### 相机黑屏 → `tb710cam` 1.0.13.3 + 虚拟内存 4–8 GB
 
@@ -251,7 +252,7 @@ D:\TB710FU\
 - Edge 159 播放本地 H.264（620×438，H.264 Main）：`edge://media-internals` 最终为 `kVideoDecoderName="D3D11VideoDecoder"`、`kIsPlatformVideoDecoder=true`，且没有 fallback；同时 `C:\Users\Public\tb710_iris.log` 出现 `IRIS_OPEN ... 620x438`、`624x448` 和 `IRIS_CORE_DEINIT: idle power-off ok`。这说明 H.264 确实走了 Adreno/VPU 硬件解码，空闲后会自动断电。
 - 任务管理器里没有「Video Decode」引擎并不代表没硬解：这套 WDDM 驱动只暴露 3D/Copy 引擎，VPU 是独立的 QcomIris 设备。判断是否硬解请看 `edge://media-internals`（`D3D11VideoDecoder`）或 `C:\Users\Public\tb710_iris.log`（`IRIS_OPEN`）。
 
-**注意。** GPU KMD/UMD 与 QcomIris/MFT 都是本地编译、测试证书签名，未随本仓库分发；PR #2 目前仍是 open 状态。64 位 D3D11 UMD 用的是 SharkyWoA-sheng v1.8.1 发布版，未应用上游补丁 05 中针对 Firefox 的 ConditionPass 二进制补丁（本次验证用的是 Edge）；本次也未改电池、蓝牙、WLAN 驱动。
+**注意。** GPU KMD/UMD 与 QcomIris/MFT 都是本地编译、测试证书签名，未随本仓库分发；PR #2 目前仍是 open 状态。64 位 D3D11 UMD 用的是 SharkyWoA-sheng v1.8.1 发布版，未应用上游补丁 05 中针对 Firefox 的 ConditionPass 二进制补丁（本次验证用的是 Edge）；电池驱动后来升级到 `tb710batt` 1.0.0.17（见下节），蓝牙/WLAN 驱动仍未改。
 
 ### 手写笔（主动笔） → `tb710touch` 1.0.0.6 主动笔支持（感谢 DrrrrrrZM 提供驱动源码）
 
@@ -260,6 +261,14 @@ D:\TB710FU\
 - 采用 [DrrrrrrZM/TB710FU-WOA](https://github.com/DrrrrrrZM/TB710FU-WOA) 的 [`touch-active-pen` 分支](https://github.com/DrrrrrrZM/TB710FU-WOA/tree/touch-active-pen)（commit `59c63a38`，v1.0.0.6；截至 2026-12-17 尚未合并到上游）：固件加载后发送 NT36532 主动笔使能命令（`0x7B` / `0x01`），新增 HID Pen 集合（Report ID 4：笔尖、In Range、侧键、橡皮、X/Y、压感、扫描时间），解析触控帧 `pt[66..79]` 的笔数据，并在离开范围/休眠/固件重载时补发抬笔释放报告。主机端解析自检 `test_pen_parse` 与 `test_touch_sync` 全部通过。
 - 源码仓库不含 `nvt_fw_blob.h`：从旧版已安装的 `C:\Windows\System32\drivers\tb710touch.sys` 偏移 `0x51B0` 提取 `0x36208` 字节（221,704 B，SHA256 `b24d5d83…`）NT36532 固件，生成 `nvt_fw_blob.h` 后编译。签名安装为 `oem23.inf` 后，设备名变为 `Novatek NT36532 Multi-Touch Screen + Active Pen (TB710FU)`，Windows 枚举出“符合 HID 标准的手写笔”，`C:\Windows\tb710touch.log` 显示 `NT36532 OK ... pen=1`，实测可以正常写字，触摸也正常。
 - **蓝牙不是必需的**：写字、压感走屏内触控芯片的 HID 报告，不连蓝牙也能用；蓝牙只用于笔身按键快捷功能、固件升级等。Type-C 充电的 Lenovo Tab Pen Plus 类手写笔，需要按住笔键约 8 秒直到指示灯白色闪烁才进入配对模式——蓝牙列表里搜不到它不影响在屏幕上正常书写。
+
+### 睡眠唤醒后没声音、电量不更新 → `tb710batt` 1.0.0.15 → 1.0.0.17
+
+- **现象。** 亮屏使用一段时间后，平板在 15:50–15:53 进入现代待机（Modern Standby / S0ix）并唤醒；之后 Edge 看视频没有声音，任务栏电量百分比停住不降。当时 `C:\Windows\tb710batt.log` 持续刷 `GLINK: send fail ch=0`；`C:\Windows\tb710audio.log` 报 `[GPR] ioctl failed st=0xc00000b5`、`GRAPH_OPEN failed`、`TDM PRM core/clk ... FAIL`；WMI 的 `EstimatedChargeRemaining` 也变为空，说明 ADSP 的 GLINK 通道已经失联，不是简单的音量/静音或浏览器问题。
+- **定位。** 重启音频设备（`ROOT\MEDIA\0000`）没有用；重启电池设备（`ROOT\BATTERY\0000`）后日志显示 `GLINK: initial handshake did not complete`，旧驱动仍无法和 ADSP 重新握手。只有重启整机才能恢复。旧镜像里是 `tb710batt` 1.0.0.15；上游 `main` 已在 PR #1 中升级到 **1.0.0.17**，增加 S4 休眠/恢复的 GLINK re-sync、GLINK VERSION reset 检测与电源状态处理。
+- **修复。** 基于上游 `drivers/tb710batt` 1.0.0.17 源码，用 clang 23 + lld-link + WDK 10.0.26100 重新编译 `tb710batt.sys`（需要 `battc.lib`、`hal.lib` 与 `IoCreateDeviceSecure` 导入）；测试证书签名后运行 `install_batt.ps1`，安装为 `oem16.inf`，重启。
+- **验证。** 重启后 `C:\Windows\tb710batt.log` 以 `TB710BATT v1.0.0.17 started` 开头，GLINK 握手正常；`Win32_Battery` 显示电量 68%、设计电压 3986 mV，日志采样从 71% → 70% → 69% 正常下降；`tb710audio.log` 恢复 `Stream STARTED` 和 `TDM PRM ... ok`，声音恢复。音频驱动本身没有换版本（仍是 1.1.1.0），只是 ADSP/GLINK 重连后恢复工作。
+- **仍需观察。** 当前只验证了这次重启后的恢复，还没有连续多轮现代待机/唤醒压测。如果下次睡眠后再次出现“电量不动 + 没声音”，可先重启恢复；长期可用方案是继续排查 S0ix 的 GLINK 复位，或在修复前避免睡眠/合盖待机。
 
 ## 致谢与资源来源 ⭐
 
