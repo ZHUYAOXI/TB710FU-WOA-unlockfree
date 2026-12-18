@@ -181,9 +181,9 @@ D:\TB710FU\
 黑屏/没 USB 一阵子正常；首次自动：跳过 OOBE → `Administrator`（空密码）登录 →
 `diskpart extend filesystem` 扩 C 盘 → 装 14 项驱动 → **自动重启一次** → 回桌面。
 之后正常开关机即可（U-Boot 每次启动刷新 A/B 槽状态）。建议给 Administrator 设密码。
+作者遇到的问题已修复，相关修复包在右方下载。
 
 ## 失败排查
-
 | 现象 | 处理 |
 |---|---|
 | 复位后 30 秒回 fastboot、红警告 | 用了“最小 vbmeta”才会这样。本脚本生成的完整描述符 vbmeta + location 3 的 boot 才对。重新 `enter` → `flash`（脚本会清 `unbootable`）。 |
