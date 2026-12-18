@@ -198,6 +198,7 @@ D:\TB710FU\
 | 装新版相机驱动后卡死 | 8GB 机型内存吃紧：把虚拟内存（页面文件）设为**初始 4096 MB、最大 8192 MB** 后恢复正常。 |
 | 手写笔没压感/笔键 | 原镜像的 `tb710touch` 1.0.0.1 只有触控 HID；换用带主动笔支持的 `tb710touch` 1.0.0.6（见下文实测）。 |
 | 手写笔蓝牙搜不到 | 能写字就不需要蓝牙（笔迹/压感走屏内 HID）。Type-C 的 Lenovo Tab Pen Plus 要按住笔键约 8 秒到白灯闪烁才进入配对模式；蓝牙只用于笔身快捷键/固件升级等。 |
+| 看视频时不调用 GPU、任务管理器 GPU 占用很低 | 旧 GPU 驱动 1.0.6.0 + 没有 QcomIris，Edge 会回退到 CPU 软解。本次升级 GPU KMD 到 1.0.17.9、D3D11 UMD 到 v1.8.1，并安装 QcomIris 2.6.4.0 + MFT + VPU 固件（见下文实测）。 |
 | 其它 | 原装 Pogo 键盘、USB-C DP 投屏、指纹、蜂窝/GPS（Wi-Fi 版）项目本身不支持。 |
 
 ## 已知限制（来自项目 README）
@@ -221,7 +222,7 @@ D:\TB710FU\
 
 ## 后续驱动修复实测（2026-12-17，8GB 机型）
 
-刷完机后，这台 8GB 机器又遇到了相机和手写笔的问题，实测处理如下（驱动均为本地按源码重新编译 + 测试证书签名，未随本仓库分发）：
+刷完机后，这台 8GB 机器又遇到了相机、GPU/视频硬解和手写笔的问题，实测处理如下（相关驱动均为本地按源码重新编译 + 测试证书签名，未随本仓库分发）：
 
 ### 相机黑屏 → `tb710cam` 1.0.13.3 + 虚拟内存 4–8 GB
 
@@ -230,8 +231,31 @@ D:\TB710FU\
 - 修复：基于上游 1.0.12.4 源码，在 `CamDeviceStart()` 中提前调用 `CamEnsureSharedDma()`，开机设备启动时先把共享 DMA 缓冲预留好（不等到第一次打开相机）；版本改为 1.0.13.3，用测试证书签名安装为 `oem22.inf`。重启后日志出现 `[RUN_OK] ... frames=...`、`[STOP] ... frames=184`，前/后摄均可出图。
 - **重要实测补充**：装好这个新相机驱动后曾出现**卡死**；当时判断是 8GB 内存不够，把 Windows 虚拟内存（页面文件）设为**初始 4096 MB、最大 8192 MB**（`C:\pagefile.sys 4096 8192`）后恢复正常。8GB 机型建议先设好虚拟内存再装/用新相机驱动；这条因果来自实机观察，具体内存分配机制未进一步分析。
 
-### 手写笔 → `tb710touch` 1.0.0.6 主动笔支持
+### GPU / 视频硬解 → `Adreno750` 1.0.17.9 + D3D11 UMD v1.8.1 + QcomIris 2.6.4.0
 
+**原始状态。** 原镜像的 Adreno 750 驱动包是 `1.0.6.0`，D3D11 UMD 也是旧版，系统里没有 QcomIris。用 Edge 播放本地 H.264 时，`edge://media-internals` 会先选 `D3D11VideoDecoder`，随后报错并回退到 `FFmpegVideoDecoder`（`kIsPlatformVideoDecoder=false`）——有画面，但解码是 CPU 软解，GPU 只负责桌面合成/显示。
+
+**1）GPU KMD：1.0.6.0 → 1.0.17.9。** 源码取上游 `main`（`eb676637`，即 PR #1 合并后的 1.0.17.8，含显示/高刷/S4 等修复），再应用 **[PR #2](https://github.com/deinthoedoka/TB710FU-WOA/pull/2)**（作者 `hkxgithub`，head `b19295a8`；截至本次写入仍未合并）的三个文件：`eng.c`（`EngPreemptNode()` 抢占时清除该 node 跨优先级队列的旧 fence；`DequeueHighestPrioLocked()` 对同一 WDDM node 强制 FIFO）、`ddi.c`（`CompleteFenceEx()` 加通知自旋锁；`TgSubmitCommandVirtual()` 补队列深度保护）、`Adreno750.inf`（`DriverVer=12/17/2026,1.0.17.9`）。逐 hunk 应用后，三个文件的 Git blob 哈希与 PR 一致。用 clang 23 + lld-link 对 WDK 10.0.26100 ARM64 编译，测试证书签名并生成 `.cat`，`pnputil /add-driver ... /install` 安装为 `oem4.inf`；重启后 `Win32_VideoController.DriverVersion` 为 `1.0.17.9`，GPU 正常启动。
+
+**2）D3D11 UMD：升级到 v1.8.1。** 只有新 KMD 还不够：旧 64 位 `adreno740_d3d11umd.dll` 能让 Edge 选中 `D3D11VideoDecoder`，但随后报 `Insufficient quant buffer size` 并回退到 FFmpeg。换用 SharkyWoA-sheng v1.8.1 发布包中的 64/32 位 D3D11 UMD（x86 的 SHA256 `7e35134d…` 与上游硬解补丁 05 的 v1.8.1 版本一致），用本机测试证书重签后替换 `C:\Windows\System32\adreno740_d3d11umd.dll` 与 `SysWOW64\adreno740_d3d11umd_x86.dll`。64 位文件当时被 dwm 等进程占用，是通过重启时的文件替换完成的。之后 Edge 的 D3D11VA 硬解不再回退。
+
+**3）安装 QcomIris VPU 3.3 硬解栈。** 用上游 `drivers/tb710iris`（SM8650 适配，基于 SharkyWoA/QcomIris 基线 `4e40ea7c817b`）编译 `QcomIris.sys`（包版本 2.6.4.0）；用 QcomIris 的 `mft/WinQcomIrisMft.c` + `llvm-mingw` 编译 ARM64X 和 x86 两枚 MFT；KMD、MFT 全部用 `CN=TB710FU-WOA-TestSign` 签名。创建 `ROOT\QCOMIRIS` 根设备（枚举为 `ROOT\MEDIA\0001`），安装为 `oem7.inf`，`regsvr32` 注册 64/32 位 MFT。固件使用 TB710FU 对应的 `vpu33_4v.mbn`（2,339,528 B，SHA256 `8e15610b…`，取自 [SpendyYT/linux-firmware-tb710fu](https://github.com/SpendyYT/linux-firmware-tb710fu) 的 `qcom/sm8650/xiaoxin/gt/vpu33_4v.mbn`），部署到 `C:\Windows\System32\drivers\tb710iris\vpu33_4v.mbn`。
+
+**必须重启。** 安装后在已运行的系统里重启 QcomIris 设备时，申请 4 MiB 的 1 MiB 对齐连续 UC 内存失败（`IRIS_UC: alloc failed`）；重启整机后，驱动在启动阶段成功拿到连续内存，`GET_INFO state=2 init_rc=0 fw_rc=0`，固件 `video-firmware.3.4-aca23f18…` 加载成功。日志中的 `IRIS_IRQ_CONNECT=0xC0000001 poll_mode=1` 是因为 `ROOT\QCOMIRIS` 没有 ACPI SPI 中断资源，驱动改用轮询模式，硬解仍能工作。
+
+**4）启用硬解。** 全局环境变量：`ADRENO_D3D11_VIDEO_ENABLE_IRIS_DECODE=1`、`ADRENO_D3D11_VIDEO_ENABLE_AV1_DXVA=1`、`ADRENO_D3D11_VIDEO_ZC=0`、`MOZ_GFX_SPOOF_DRIVER_VERSION=31.0.128.0`；Edge/Chrome 策略：`HardwareAccelerationModeEnabled=1`、`RendererCodeIntegrityEnabled=0`；并给 UMD 与 MFT 的 DLL 授予 AppContainer 读取/执行权限。重启后生效。
+
+**验证结果。**
+
+- `verify_iris.ps1`：`GET_INFO state=2 init_rc=0 fw_rc=0`；`OPEN_SESSION ok=True`；`DECODE_H264 ok=True ... out=128x128 ... nonzero=24576 ... frames=1`。
+- Edge 159 播放本地 H.264（620×438，H.264 Main）：`edge://media-internals` 最终为 `kVideoDecoderName="D3D11VideoDecoder"`、`kIsPlatformVideoDecoder=true`，且没有 fallback；同时 `C:\Users\Public\tb710_iris.log` 出现 `IRIS_OPEN ... 620x438`、`624x448` 和 `IRIS_CORE_DEINIT: idle power-off ok`。这说明 H.264 确实走了 Adreno/VPU 硬件解码，空闲后会自动断电。
+- 任务管理器里没有「Video Decode」引擎并不代表没硬解：这套 WDDM 驱动只暴露 3D/Copy 引擎，VPU 是独立的 QcomIris 设备。判断是否硬解请看 `edge://media-internals`（`D3D11VideoDecoder`）或 `C:\Users\Public\tb710_iris.log`（`IRIS_OPEN`）。
+
+**注意。** GPU KMD/UMD 与 QcomIris/MFT 都是本地编译、测试证书签名，未随本仓库分发；PR #2 目前仍是 open 状态。64 位 D3D11 UMD 用的是 SharkyWoA-sheng v1.8.1 发布版，未应用上游补丁 05 中针对 Firefox 的 ConditionPass 二进制补丁（本次验证用的是 Edge）；本次也未改电池、蓝牙、WLAN 驱动。
+
+### 手写笔（主动笔） → `tb710touch` 1.0.0.6 主动笔支持（感谢 DrrrrrrZM 提供驱动源码）
+
+- **特别感谢 [DrrrrrrZM](https://github.com/DrrrrrrZM) 提供主动笔驱动源码。** 本机使用的是其 fork [`DrrrrrrZM/TB710FU-WOA`](https://github.com/DrrrrrrZM/TB710FU-WOA) 的 [`touch-active-pen` 分支](https://github.com/DrrrrrrZM/TB710FU-WOA/tree/touch-active-pen)（commit `59c63a38`，v1.0.0.6；截至 2026-12-17 尚未合并到上游；后由作者提交为上游 PR #3）。
 - 原镜像的 `tb710touch` 1.0.0.1 的 HID 只声明触控，主动笔只能基本书写，没有压感/笔键。
 - 采用 [DrrrrrrZM/TB710FU-WOA](https://github.com/DrrrrrrZM/TB710FU-WOA) 的 [`touch-active-pen` 分支](https://github.com/DrrrrrrZM/TB710FU-WOA/tree/touch-active-pen)（commit `59c63a38`，v1.0.0.6；截至 2026-12-17 尚未合并到上游）：固件加载后发送 NT36532 主动笔使能命令（`0x7B` / `0x01`），新增 HID Pen 集合（Report ID 4：笔尖、In Range、侧键、橡皮、X/Y、压感、扫描时间），解析触控帧 `pt[66..79]` 的笔数据，并在离开范围/休眠/固件重载时补发抬笔释放报告。主机端解析自检 `test_pen_parse` 与 `test_touch_sync` 全部通过。
 - 源码仓库不含 `nvt_fw_blob.h`：从旧版已安装的 `C:\Windows\System32\drivers\tb710touch.sys` 偏移 `0x51B0` 提取 `0x36208` 字节（221,704 B，SHA256 `b24d5d83…`）NT36532 固件，生成 `nvt_fw_blob.h` 后编译。签名安装为 `oem23.inf` 后，设备名变为 `Novatek NT36532 Multi-Touch Screen + Active Pen (TB710FU)`，Windows 枚举出“符合 HID 标准的手写笔”，`C:\Windows\tb710touch.log` 显示 `NT36532 OK ... pen=1`，实测可以正常写字，触摸也正常。
@@ -247,6 +271,9 @@ D:\TB710FU\
    本仓库用的 WoA 2026-12-12 直刷包（`boot_a.img` / `misc_zero.img` / `super_esp.img` / `win11_userdata.img`）、
    U-Boot/UEFI/驱动与 README 结构都来自这个项目。原项目的直刷流程要求已解锁 BL；
    本仓库只是把它改成了 **免解锁** 的 9008 方案。
+3. **[DrrrrrrZM](https://github.com/DrrrrrrZM) —— 手写笔（主动笔）驱动源码提供者**：
+   提供了 `tb710touch` 1.0.0.6 的主动笔 HID 支持（fork `touch-active-pen`，commit `59c63a38`），
+   让 TB710FU 的压感/笔键/橡皮功能得以落地。详见上文手写笔实测。
 
 **还要感谢：**
 
@@ -255,6 +282,9 @@ D:\TB710FU\
   `xbl_s_devprg_ns.melf` 9008 loader —— 本脚本直接复用了这个 kit 的 `tb` 模块与 runtime。
 - **AOSP `avbtool` / `testkey_rsa4096`**：AVB hash footer 重签与公开测试密钥（`avbtool.py` 原文件头保留）。
 - **[WASDDestroy 的 TB710FU 文档](https://wasddestroy.site/tb710fu-doc/)**：9008 按键、`sn.img`/frp 细节等调研。
+- **[hkxgithub](https://github.com/hkxgithub)**：上游 [PR #2](https://github.com/deinthoedoka/TB710FU-WOA/pull/2) 的 GPU `0x119` fence 竞态修复；**[Minanol](https://github.com/Minanol)**：上游 [PR #1](https://github.com/deinthoedoka/TB710FU-WOA/pull/1) 的 GPU/显示/休眠等基线修复。
+- **[SharkyWoA/QcomIris](https://github.com/SharkyWoA/QcomIris)**、**[SharkyWoA/Adreno740-D3D11-DXVK](https://github.com/SharkyWoA/Adreno740-D3D11-DXVK)**、**[SharkyWoA/SharkyWoA-sheng](https://github.com/SharkyWoA/SharkyWoA-sheng)**、**[SharkyWoA/SM8550Kit](https://github.com/SharkyWoA/SM8550Kit)**：Iris VPU/MFT 基线、D3D11 v1.8.1 UMD 与构建头文件。
+- **[SpendyYT/linux-firmware-tb710fu](https://github.com/SpendyYT/linux-firmware-tb710fu)**：本次使用的 TB710FU `vpu33_4v.mbn` 固件（也可从原厂固件/本机备份提取）。
 - 以及 WoA 项目 `CREDITS.md` 里列出的上游：U-Boot、Project-Silicium/Mu-Silicium、Project Mu、Mesa、SharkyWoA 等。
 
 > 使用、转载或二次分发本仓库的文档/脚本时，请保留以上出处与链接。
