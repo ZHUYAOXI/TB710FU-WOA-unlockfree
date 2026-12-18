@@ -41,7 +41,7 @@
 | [bkerler/edl](https://github.com/bkerler/edl) | HyperOS kit 内置的 EDL 客户端（Sahara/Firehose） | GPL-3.0（通过 kit 使用） |
 | [Project-Silicium/Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)、[Microsoft Mu](https://github.com/microsoft/mu_basecore) | TB710FU-WOA 的 UEFI 基线 | BSD-2-Clause-Patent 等 |
 | [U-Boot](https://source.denx.de/u-boot/u-boot) | WoA 的 U-Boot (`woa_prep`) | GPL-2.0+ |
-| [deinthoedoka/TB710FU-WOA](https://github.com/deinthoedoka/TB710FU-WOA) PR #2（[hkxgithub](https://github.com/hkxgithub)） | GPU KMD 1.0.17.9 的 `0x119` fence 竞态修复（抢占队列清理、同 node FIFO、通知锁、虚拟提交队列保护）；基线 `1.0.17.8` 与 `tb710batt` 1.0.0.17（GLINK/S4 重同步与电量修复）来自 PR #1（[Minanol](https://github.com/Minanol)） | 见上游仓库许可（MIT） |
+| [deinthoedoka/TB710FU-WOA](https://github.com/deinthoedoka/TB710FU-WOA) PR #2（[hkxgithub](https://github.com/hkxgithub)） | GPU KMD 1.0.17.9 的 `0x119` fence 竞态修复（抢占队列清理、同 node FIFO、通知锁、虚拟提交队列保护）；基线 `1.0.17.8` 与 `tb710batt` 1.0.0.17（GLINK/S4 重同步与电量修复）来自 PR #1（[Minanol](https://github.com/Minanol)）；1.0.0.18 的 0xD1 锁内访问修复为本仓库本地补丁（未上游提交） | 见上游仓库许可（MIT） |
 | [SharkyWoA/QcomIris](https://github.com/SharkyWoA/QcomIris)、[SM8550Kit](https://github.com/SharkyWoA/SM8550Kit) | Iris VPU/MFT 基线（`4e40ea7c817b`）、SM8550 公共头文件与构建工具；本次据此编译 SM8650 `QcomIris.sys` 2.6.4.0 与 ARM64X/x86 MFT | AGPL-3.0 / 见上游 |
 | [SharkyWoA/Adreno740-D3D11-DXVK](https://github.com/SharkyWoA/Adreno740-D3D11-DXVK)、[SharkyWoA-sheng](https://github.com/SharkyWoA/SharkyWoA-sheng) | D3D11 UMD（本次使用 v1.8.1 发布包，重新签名后替换） | AGPL-3.0 / 见上游 |
 | [SpendyYT/linux-firmware-tb710fu](https://github.com/SpendyYT/linux-firmware-tb710fu) | TB710FU 的 VPU 3.3 固件 `qcom/sm8650/xiaoxin/gt/vpu33_4v.mbn`（本次实测使用，SHA256 `8e15610b…`） | 见上游 |
@@ -51,7 +51,7 @@
 
 - 免解锁启动链的实测整理：换 CN279 ABL + 完整描述符 testkey vbmeta + boot 重签 + GPT 槽位修复。
 - `woa_unlockfree.py`、`sparse_tool.py`、本 README / CREDITS。
-- README 新增的实测记录：GPU 视频硬解（Adreno 750 1.0.17.9 + D3D11 UMD v1.8.1 + QcomIris 2.6.4.0 + MFT + vpu33_4v.mbn）、手写笔（tb710touch 1.0.0.6），以及睡眠唤醒后没声音/电量不更新 → `tb710batt` 1.0.0.17。相关驱动为本地按源码编译和测试签名，未随本仓库分发。
+- README 新增的实测记录：GPU 视频硬解（Adreno 750 1.0.17.9 + D3D11 UMD v1.8.1 + QcomIris 2.6.4.0 + MFT + vpu33_4v.mbn）、手写笔（tb710touch 1.0.0.6），以及睡眠唤醒后没声音/电量不更新 + 电池回调 0xD1 → `tb710batt` 1.0.0.18（上游 1.0.0.17 + 本地 TbBattQueryStatus/TbBattSetStatusNotify 修复）。相关驱动为本地按源码编译和测试签名，未随本仓库分发。
 - 本仓库新增的文档与脚本采用 **MIT License**（见 [LICENSE](LICENSE)，Copyright (c) 2026 ZHUYAOXI）。
 - 第三方文件保留各自许可：`avbtool.py`（AOSP，文件头为 MIT 式许可文本）、`testkey_rsa4096`（AOSP 公开测试密钥）。
 - 上游项目各自许可：TB710FU-WOA 为 MIT；ArmadaOS-Freedom / tb710fu-hyperos 为 GPL-2.0（本仓库仅借鉴其思路 / 使用其工具包，未复制其源码）。
